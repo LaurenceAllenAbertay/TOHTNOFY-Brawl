@@ -19,9 +19,9 @@ namespace DDD.TNFY.BRAWL
 
         [Header("Fallback (for running Debug scene without lobby)")]
         [SerializeField] private CharacterData[] fallbackPlayerCharacters;
-        
+
         [SerializeField] private CharacterData[] fallbackEnemyCharacters;
-        
+
         [Header("Debug Navigation")]
         [SerializeField] private string debugLobbySceneName = "DemoLobby";
 
@@ -33,7 +33,7 @@ namespace DDD.TNFY.BRAWL
             public Tile tile;
             public bool isEnemy;
         }
-        
+
         private void Awake()
         {
             bool hasLobbyData = DebugSessionConfig.PlayerSpawns.Count > 0
@@ -45,7 +45,7 @@ namespace DDD.TNFY.BRAWL
 
             StartCoroutine(SpawnAll(requests));
         }
-        
+
         private List<SpawnRequest> BuildRequestsFromConfig()
         {
             var requests = new List<SpawnRequest>();
@@ -65,7 +65,7 @@ namespace DDD.TNFY.BRAWL
 
                 requests.Add(new SpawnRequest { data = config.characterData, tile = tile, isEnemy = false });
             }
-            
+
             var enemySpawns = DebugSessionConfig.EnemySpawns;
             for (int i = 0; i < enemySpawns.Count; i++)
             {
@@ -84,7 +84,7 @@ namespace DDD.TNFY.BRAWL
 
             return requests;
         }
-        
+
         private List<SpawnRequest> BuildFallbackRequests()
         {
             Debug.Log("[DebugMapSpawner] No lobby config found — using fallback spawn.");
@@ -119,7 +119,7 @@ namespace DDD.TNFY.BRAWL
 
             return requests;
         }
-        
+
         private Tile PickRandomTile(Tile[] pool, string unitName)
         {
             if (pool == null || pool.Length == 0)
@@ -127,7 +127,7 @@ namespace DDD.TNFY.BRAWL
                 Debug.LogWarning($"[DebugMapSpawner] Spawn tile pool is empty — cannot place '{unitName}'. Add tiles in the Inspector.");
                 return null;
             }
-            
+
             var available = new List<Tile>(pool.Length);
             foreach (var tile in pool)
             {
@@ -164,9 +164,11 @@ namespace DDD.TNFY.BRAWL
                 launched.Add(request);
             }
 
-            if (LoadingScreenController.Instance != null)
+            var loadingScreen = LoadingScreenController.Instance;
+
+            if (loadingScreen != null)
             {
-                yield return LoadingScreenController.Instance.TrackHandles(handles);
+                yield return loadingScreen.TrackHandles(handles, hideWhenDone: false);
             }
             else
             {
@@ -176,6 +178,8 @@ namespace DDD.TNFY.BRAWL
                         yield return handles[i];
                 }
             }
+
+            var warmupTargets = new HashSet<GameObject>();
 
             for (int i = 0; i < handles.Count; i++)
             {
@@ -203,7 +207,18 @@ namespace DDD.TNFY.BRAWL
                 unit.ApplyCharacterData(request.data);
                 unit.SetCurrentTile(request.tile);
                 UnitManager.RegisterUnit(unit);
+
+                AddWarmupTargets(unit, warmupTargets);
             }
+
+            System.Action<float> reportProgress = null;
+            if (loadingScreen != null)
+                reportProgress = loadingScreen.SetProgress;
+
+            yield return EditorAssetWarmup.WarmUp(warmupTargets, reportProgress);
+
+            if (loadingScreen != null)
+                yield return loadingScreen.HoldAndHide();
 
             if (TurnManager.Instance == null)
             {
@@ -213,7 +228,24 @@ namespace DDD.TNFY.BRAWL
 
             TurnManager.Instance.BeginCombat();
         }
-        
+
+        private static void AddWarmupTargets(Unit unit, HashSet<GameObject> targets)
+        {
+            targets.Add(unit.gameObject);
+
+            for (int slot = 0; slot <= Unit.ItemSlot; slot++)
+            {
+                var ability = unit.GetAbilityInSlot(slot);
+                if (ability == null) continue;
+
+                if (ability.CastEffectPrefab != null)
+                    targets.Add(ability.CastEffectPrefab);
+
+                if (ability.HitEffectPrefab != null)
+                    targets.Add(ability.HitEffectPrefab);
+            }
+        }
+
         public void ReturnToLobby()
         {
             DebugSessionConfig.Clear();

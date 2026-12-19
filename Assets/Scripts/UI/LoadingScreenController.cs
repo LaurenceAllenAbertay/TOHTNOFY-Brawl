@@ -84,21 +84,13 @@ namespace DDD.TNFY.BRAWL
             _isLoadingScene = false;
         }
 
-        public IEnumerator TrackHandles<T>(IList<AsyncOperationHandle<T>> handles)
+        public IEnumerator TrackHandles<T>(IList<AsyncOperationHandle<T>> handles, bool hideWhenDone = true)
         {
             Show();
 
-            if (handles == null || handles.Count == 0)
-            {
-                SetProgress(1f);
-                yield return new WaitForSeconds(holdAtFullDuration);
-                Hide();
-                yield break;
-            }
+            int total = handles?.Count ?? 0;
 
-            int total = handles.Count;
-
-            while (true)
+            while (total > 0)
             {
                 int completed = 0;
                 for (int i = 0; i < total; i++)
@@ -115,6 +107,13 @@ namespace DDD.TNFY.BRAWL
                 yield return null;
             }
 
+            if (hideWhenDone)
+                yield return HoldAndHide();
+        }
+
+        public IEnumerator HoldAndHide()
+        {
+            SetProgress(1f);
             yield return new WaitForSeconds(holdAtFullDuration);
             Hide();
         }
