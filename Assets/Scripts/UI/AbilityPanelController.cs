@@ -16,7 +16,14 @@ namespace DDD.TNFY.BRAWL
 
         [SerializeField] private TextMeshProUGUI[] abilityCooldownTexts = new TextMeshProUGUI[3];
 
+        [Header("Item")]
+        [SerializeField] private Button itemButton;
+        [SerializeField] private TextMeshProUGUI itemUsesText;
+        [SerializeField] private TextMeshProUGUI itemCooldownText;
+
         #endregion
+
+        private static readonly Color UnavailableColour = new Color(0.4f, 0.4f, 0.4f, 1f);
 
         #region Public State
 
@@ -68,6 +75,9 @@ namespace DDD.TNFY.BRAWL
                 if (abilityButtons[i] != null)
                     abilityButtons[i].onClick.AddListener(() => OnAbilityButtonClicked(slotIndex));
             }
+
+            if (itemButton != null)
+                itemButton.onClick.AddListener(OnItemButtonClicked);
         }
 
         private void CleanupButtonListeners()
@@ -76,6 +86,8 @@ namespace DDD.TNFY.BRAWL
                 expandAbilitiesButton.onClick.RemoveAllListeners();
             foreach (var button in abilityButtons)
                 if (button != null) button.onClick.RemoveAllListeners();
+            if (itemButton != null)
+                itemButton.onClick.RemoveAllListeners();
         }
 
         #endregion
@@ -166,6 +178,8 @@ namespace DDD.TNFY.BRAWL
             if (expandAbilitiesButton != null)
                 expandAbilitiesButton.interactable = canUseAbility;
 
+            UpdateItemButton(currentPlayer);
+
             if (!abilitiesExpanded) return;
 
             var abilities = UnitLoadoutManager.GetAbilities(currentPlayer);
@@ -198,6 +212,50 @@ namespace DDD.TNFY.BRAWL
                     }
                 }
             }
+        }
+
+        private void UpdateItemButton(Unit currentPlayer)
+        {
+            if (itemButton == null) return;
+
+            var item = currentPlayer.EquippedItem;
+            var ability = currentPlayer.GetAbilityInSlot(Unit.ItemSlot);
+            if (item == null || ability == null)
+            {
+                itemButton.gameObject.SetActive(false);
+                return;
+            }
+
+            itemButton.gameObject.SetActive(true);
+
+            bool isOnCooldown = currentPlayer.IsAbilityOnCooldown(Unit.ItemSlot);
+            bool isUnavailable = isOnCooldown || !item.HasUsesLeft;
+
+            itemButton.interactable = combatManager.CanUseItem &&
+                                      !isUIBlockedForAnimation() &&
+                                      !isUIBlockedForMovement();
+
+            Image buttonImage = itemButton.GetComponent<Image>();
+            if (buttonImage != null)
+            {
+                buttonImage.sprite = ability.image;
+                buttonImage.color = isUnavailable ? UnavailableColour : Color.white;
+            }
+
+            SetOptionalLabel(itemCooldownText,
+                isOnCooldown ? currentPlayer.GetAbilityCooldownRemaining(Unit.ItemSlot).ToString() : null);
+
+            SetOptionalLabel(itemUsesText,
+                item.Data.usage == ItemUsage.Unlimited ? null : item.UsesRemaining.ToString());
+        }
+
+        private static void SetOptionalLabel(TextMeshProUGUI label, string text)
+        {
+            if (label == null) return;
+
+            bool show = !string.IsNullOrEmpty(text);
+            label.text = show ? text : "";
+            label.gameObject.SetActive(show);
         }
 
         public void CollapseIfExpanded()
@@ -262,6 +320,15 @@ namespace DDD.TNFY.BRAWL
             combatManager.EnterAbilityTargeting(slotIndex);
         }
 
+        private void OnItemButtonClicked()
+        {
+            if (combatManager == null || !combatManager.CanUseItem) return;
+
+            CollapseIfExpanded();
+            HideAbilityTooltip();
+            combatManager.EnterItemTargeting();
+        }
+
         #endregion
 
         #region Tooltips
@@ -271,11 +338,25 @@ namespace DDD.TNFY.BRAWL
             var currentPlayer = getCurrentPlayer?.Invoke();
             if (currentPlayer == null || abilityTooltipText == null) return;
 
-            var abilities = UnitLoadoutManager.GetAbilities(currentPlayer);
-            if (slotIndex < 0 || slotIndex >= abilities.Length || abilities[slotIndex] == null) return;
+            var ability = currentPlayer.GetAbilityInSlot(slotIndex);
+            if (ability == null) return;
 
-            var ability = abilities[slotIndex];
-            abilityTooltipText.text = $"{ability.abilityName}\n{ability.description}\nDamage: {ability.damage}\nRange: {ability.range}";
+            string text = $"{ability.abilityName}\n{ability.description}\nDamage: {ability.damage}\nRange: {ability.range}";
+
+            if (slotIndex == Unit.ItemSlot && currentPlayer.EquippedItem != null)
+                text += $"\n{DescribeUses(currentPlayer.EquippedItem)}";
+
+            abilityTooltipText.text = text;
+        }
+
+        private static string DescribeUses(ItemInstance item)
+        {
+            switch (item.Data.usage)
+            {
+                case ItemUsage.UsesEver:      return $"Uses left: {item.UsesRemaining}/{item.Data.maxUses}";
+                case ItemUsage.UsesPerCombat: return $"Uses this combat: {item.UsesRemaining}/{item.Data.maxUses}";
+                default:                      return "Unlimited uses";
+            }
         }
 
         public void HideAbilityTooltip()

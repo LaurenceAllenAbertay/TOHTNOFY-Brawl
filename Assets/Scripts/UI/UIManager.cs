@@ -243,7 +243,7 @@ namespace DDD.TNFY.BRAWL
         private void HandleAbilityButtonsUpdate()
         {
             if (uiHiddenForAnimation || uiHiddenForMovement) return;
-            if (turnUI.activeInHierarchy && AreAbilitiesExpanded)
+            if (turnUI.activeInHierarchy)
                 abilityPanel?.UpdateAbilityButtonStates();
         }
 

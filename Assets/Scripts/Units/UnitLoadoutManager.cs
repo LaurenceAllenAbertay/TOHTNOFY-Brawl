@@ -10,6 +10,10 @@ namespace DDD.TNFY.BRAWL
         private readonly Dictionary<CharacterData, UnitLoadout> _loadouts
             = new Dictionary<CharacterData, UnitLoadout>();
 
+        private readonly List<ItemInstance> _inventory = new List<ItemInstance>();
+
+        public IReadOnlyList<ItemInstance> Inventory => _inventory;
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -74,6 +78,81 @@ namespace DDD.TNFY.BRAWL
             return null;
         }
 
+        public static ItemInstance GetItem(Unit unit)
+        {
+            if (unit == null || unit.characterData == null || Instance == null) return null;
+
+            return Instance._loadouts.TryGetValue(unit.characterData, out var loadout) ? loadout.item : null;
+        }
+
+        public ItemInstance AddItem(ItemData data)
+        {
+            if (data == null) return null;
+
+            var item = new ItemInstance(data);
+            _inventory.Add(item);
+            return item;
+        }
+
+        public void RemoveItem(ItemInstance item)
+        {
+            if (item == null) return;
+
+            _inventory.Remove(item);
+            UnequipEverywhere(item);
+        }
+
+        public void ClearInventory()
+        {
+            foreach (var item in _inventory)
+                UnequipEverywhere(item);
+
+            _inventory.Clear();
+        }
+
+        public bool EquipItem(CharacterData characterData, ItemInstance item)
+        {
+            if (characterData == null) return false;
+
+            if (item != null && !_inventory.Contains(item))
+            {
+                Debug.LogWarning($"[UnitLoadoutManager] Tried to equip '{item.Data?.ItemName}' that is not in the inventory.");
+                return false;
+            }
+
+            UnequipEverywhere(item);
+
+            if (!_loadouts.TryGetValue(characterData, out var loadout))
+            {
+                loadout = new UnitLoadout();
+                _loadouts[characterData] = loadout;
+            }
+
+            loadout.item = item;
+            return true;
+        }
+
+        public void ConsumeItemUse(ItemInstance item)
+        {
+            if (item == null) return;
+
+            item.ConsumeUse();
+
+            if (item.IsUsedUp)
+                RemoveItem(item);
+        }
+
+        private void UnequipEverywhere(ItemInstance item)
+        {
+            if (item == null) return;
+
+            foreach (var loadout in _loadouts.Values)
+            {
+                if (loadout.item == item)
+                    loadout.item = null;
+            }
+        }
+
         private static Ability[] SanitiseAbilityArray(Ability[] source)
         {
             var result = new Ability[3];
@@ -90,5 +169,7 @@ namespace DDD.TNFY.BRAWL
         public Ability[] abilities;
 
         public PassiveAbility passive;
+
+        public ItemInstance item;
     }
 }

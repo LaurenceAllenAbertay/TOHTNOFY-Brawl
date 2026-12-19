@@ -14,6 +14,8 @@ namespace DDD.TNFY.BRAWL
         
         [SerializeField] private CharacterData[] allEnemyCharacters;
 
+        [SerializeField] private ItemData[] allItems;
+
         [Header("Left Panel — Character Cards")]
         [SerializeField] private Transform characterCardContainer;
         [SerializeField] private GameObject characterCardPrefab;
@@ -39,6 +41,10 @@ namespace DDD.TNFY.BRAWL
         [SerializeField] private TMP_Dropdown passiveDropdown;
         [SerializeField] private TextMeshProUGUI passiveDescription;
 
+        [Header("Right Panel — Item Slot")]
+        [SerializeField] private TMP_Dropdown itemDropdown;
+        [SerializeField] private TextMeshProUGUI itemDescription;
+
         [Header("Enemy Section")]
         [SerializeField] private TextMeshProUGUI enemyCountLabel;
         [SerializeField] private Button enemyCountDecButton;
@@ -57,7 +63,10 @@ namespace DDD.TNFY.BRAWL
         private readonly List<int> _selectionQueue = new List<int>();
 
         private Ability[][]      _abilities; 
-        private PassiveAbility[] _passives; 
+        private PassiveAbility[] _passives;
+        private ItemData[]       _items;
+
+        private List<TMP_Dropdown.OptionData> _itemOptions;
 
         private int _selectedCharIndex = -1;
         private int _enemyCount = 1;
@@ -97,6 +106,7 @@ namespace DDD.TNFY.BRAWL
             int count = allCharacters.Length;
             _abilities = new Ability[count][];
             _passives  = new PassiveAbility[count];
+            _items     = new ItemData[count];
 
             _selectionQueue.Clear();
 
@@ -132,6 +142,17 @@ namespace DDD.TNFY.BRAWL
 
             if (_enemyPrefabOptions.Count == 0)
                 Debug.LogWarning("[DebugLobby] allEnemyCharacters is empty — enemy rows will have no options.");
+
+            _itemOptions = new List<TMP_Dropdown.OptionData>
+            {
+                new TMP_Dropdown.OptionData("— None —")
+            };
+
+            if (allItems != null)
+            {
+                foreach (var item in allItems)
+                    _itemOptions.Add(new TMP_Dropdown.OptionData(item != null ? item.ItemName : "— Missing —"));
+            }
         }
 
         private List<TMP_Dropdown.OptionData> BuildAbilityOptionsForCharacter(int charIndex)
@@ -254,6 +275,42 @@ namespace DDD.TNFY.BRAWL
             var passiveOptions = BuildPassiveOptionsForCharacter(_selectedCharIndex);
             RefreshPassiveDropdown(passiveOptions);
             RefreshPassiveDescription(_passives[_selectedCharIndex]);
+
+            RefreshItemDropdown();
+            RefreshItemDescription(_items[_selectedCharIndex]);
+        }
+
+        private void RefreshItemDropdown()
+        {
+            if (itemDropdown == null) return;
+
+            itemDropdown.onValueChanged.RemoveAllListeners();
+            itemDropdown.ClearOptions();
+            itemDropdown.AddOptions(_itemOptions);
+
+            var current = _items[_selectedCharIndex];
+            int ddIndex = current != null && allItems != null
+                ? System.Array.IndexOf(allItems, current) + 1
+                : 0;
+
+            itemDropdown.value = ddIndex;
+            itemDropdown.RefreshShownValue();
+            itemDropdown.onValueChanged.AddListener(OnItemDropdownChanged);
+        }
+
+        private void OnItemDropdownChanged(int dropdownValue)
+        {
+            if (_selectedCharIndex < 0) return;
+
+            var selected = (dropdownValue == 0 || allItems == null) ? null : allItems[dropdownValue - 1];
+            _items[_selectedCharIndex] = selected;
+            RefreshItemDescription(selected);
+        }
+
+        private void RefreshItemDescription(ItemData item)
+        {
+            if (itemDescription == null) return;
+            itemDescription.text = item != null ? item.Description : "";
         }
 
         private void RefreshAbilityDropdown(TMP_Dropdown dropdown, int slot,
@@ -475,7 +532,8 @@ namespace DDD.TNFY.BRAWL
             }
 
             DebugSessionConfig.Clear();
-            
+            UnitLoadoutManager.Instance.ClearInventory();
+
             foreach (int charIndex in _selectionQueue)
             {
                 var cd = allCharacters[charIndex];
@@ -485,6 +543,9 @@ namespace DDD.TNFY.BRAWL
                     cd,
                     (Ability[])_abilities[charIndex].Clone(),
                     _passives[charIndex]);
+
+                var item = UnitLoadoutManager.Instance.AddItem(_items[charIndex]);
+                UnitLoadoutManager.Instance.EquipItem(cd, item);
 
                 DebugSessionConfig.PlayerSpawns.Add(new PlayerSpawnConfig
                 {

@@ -363,8 +363,8 @@ MonoBehaviour:
       m_Calls: []
   m_text: 100/100
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 2e4dc2e5e369809449b3c8196e8b7f22, type: 2}
-  m_sharedMaterial: {fileID: 7813950340966143137, guid: 2e4dc2e5e369809449b3c8196e8b7f22, type: 2}
+  m_fontAsset: {fileID: 11400000, guid: 4784b55acaaabd047ae4827c717cad2a, type: 2}
+  m_sharedMaterial: {fileID: 3587729129177148821, guid: 4784b55acaaabd047ae4827c717cad2a, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -554,7 +554,7 @@ MonoBehaviour:
   m_FallbackScreenDPI: 96
   m_DefaultSpriteDPI: 96
   m_DynamicPixelsPerUnit: 1
-  m_PresetInfoIsWorld: 0
+  m_PresetInfoIsWorld: 1
 --- !u!114 &4861935211475418584
 MonoBehaviour:
   m_ObjectHideFlags: 0

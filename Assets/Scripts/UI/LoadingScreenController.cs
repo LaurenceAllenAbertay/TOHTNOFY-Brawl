@@ -71,6 +71,8 @@ namespace DDD.TNFY.BRAWL
         {
             Show();
 
+            yield return null;
+
             var sceneLoad = SceneManager.LoadSceneAsync(sceneName);
 
             while (sceneLoad != null && !sceneLoad.isDone)

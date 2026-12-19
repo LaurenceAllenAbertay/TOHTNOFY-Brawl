@@ -52,6 +52,36 @@ namespace DDD.TNFY.BRAWL
             currentSpeed  = data.speed;
 
             GetComponent<PassiveAbilityHandler>()?.TryInitialisePassive();
+            TryResolveEquippedItem();
+        }
+
+        public const int ItemSlot = 3;
+
+        public ItemInstance EquippedItem { get; private set; }
+
+        private void TryResolveEquippedItem()
+        {
+            if (EquippedItem != null || !(this is PlayerUnit)) return;
+
+            EquippedItem = UnitLoadoutManager.GetItem(this);
+            EquippedItem?.RefreshForNewCombat();
+        }
+
+        public Ability GetAbilityInSlot(int slot)
+        {
+            if (slot == ItemSlot)
+                return EquippedItem?.Data != null ? EquippedItem.Data.activeAbility : null;
+
+            var abilities = UnitLoadoutManager.GetAbilities(this);
+            return slot >= 0 && slot < abilities.Length ? abilities[slot] : null;
+        }
+
+        public bool CanUseItem()
+        {
+            if (EquippedItem == null || !EquippedItem.HasUsesLeft) return false;
+            if (GetAbilityInSlot(ItemSlot) == null) return false;
+            if (IsAbilityOnCooldown(ItemSlot)) return false;
+            return CanUseAbilities();
         }
 
         public void EnsureTeamResolved()
@@ -74,7 +104,7 @@ namespace DDD.TNFY.BRAWL
         
         public PendingAction? pendingAction = null;
 
-        private readonly int[] _abilityCooldownsRemaining = new int[3];
+        private readonly int[] _abilityCooldownsRemaining = new int[ItemSlot + 1];
 
         [Header("Debug Settings")]
         [SerializeField] private bool enableDebugLogging = false;
@@ -147,7 +177,9 @@ namespace DDD.TNFY.BRAWL
         {
             if (!UnitManager.AllUnits.Contains(this))
                 UnitManager.RegisterUnit(this);
-            
+
+            TryResolveEquippedItem();
+
             foreach (var canvas in GetComponentsInChildren<Canvas>())
             {
                 if (canvas.renderMode == RenderMode.WorldSpace)
@@ -182,7 +214,7 @@ namespace DDD.TNFY.BRAWL
             var targets = ctx.ability.targeting.SelectTargets(ctx);
             if (targets.Count == 0 && !ctx.ability.canExecuteWithoutTargets) yield break;
             
-            TriggerAbilityCooldown(ctx.ability);
+            TriggerAbilityCooldown(ctx);
 
             yield return StartCoroutine(ExecuteAbilityAnimationSequence(ctx, targets));
         }
@@ -213,6 +245,19 @@ namespace DDD.TNFY.BRAWL
         public int GetAbilityCooldownRemaining(int slot)
             => (slot >= 0 && slot < _abilityCooldownsRemaining.Length) ? _abilityCooldownsRemaining[slot] : 0;
 
+        public void TriggerAbilityCooldown(AbilityContext ctx)
+        {
+            if (ctx == null) return;
+
+            if (ctx.sourceItem != null)
+            {
+                SetSlotCooldown(ItemSlot, ctx.ability);
+                return;
+            }
+
+            TriggerAbilityCooldown(ctx.ability);
+        }
+
         public void TriggerAbilityCooldown(Ability ability)
         {
             if (ability == null || ability.cooldown <= 0) return;
@@ -222,10 +267,16 @@ namespace DDD.TNFY.BRAWL
             {
                 if (abilities[i] == ability)
                 {
-                    _abilityCooldownsRemaining[i] = ability.cooldown + 1;
+                    SetSlotCooldown(i, ability);
                     return;
                 }
             }
+        }
+
+        private void SetSlotCooldown(int slot, Ability ability)
+        {
+            if (ability == null || ability.cooldown <= 0) return;
+            _abilityCooldownsRemaining[slot] = ability.cooldown + 1;
         }
         public void TickAbilityCooldowns()
         {
@@ -236,9 +287,10 @@ namespace DDD.TNFY.BRAWL
             }
         }
 
-        public void ResetAbilityCooldowns()
+        public void ResetAbilityCooldowns(bool includeItem = true)
         {
-            for (int i = 0; i < _abilityCooldownsRemaining.Length; i++)
+            int count = includeItem ? _abilityCooldownsRemaining.Length : ItemSlot;
+            for (int i = 0; i < count; i++)
                 _abilityCooldownsRemaining[i] = 0;
         }
 
@@ -254,7 +306,7 @@ namespace DDD.TNFY.BRAWL
 
             StatusEffectManager.Instance?.ClearAllStatusEffects(this);
 
-            ResetAbilityCooldowns();
+            ResetAbilityCooldowns(includeItem: false);
             pendingAction = null;
 
             GetComponent<PassiveAbilityHandler>()?.CleanupCurrentPassive();

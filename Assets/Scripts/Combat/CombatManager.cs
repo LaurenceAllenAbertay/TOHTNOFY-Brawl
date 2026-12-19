@@ -28,6 +28,9 @@ namespace DDD.TNFY.BRAWL
         public bool CanUseAbility => currentState == CombatState.WaitingForInput &&
                                      (InfiniteAttacksEnabled || !hasUsedAbilityThisTurn) && !isWaitingForAnimation && !isMoving &&
                                      (currentActiveUnit == null || currentActiveUnit.CanUseAbilities());
+        public bool CanUseItem => currentState == CombatState.WaitingForInput &&
+                                  (InfiniteAttacksEnabled || !hasUsedItemThisTurn) && !isWaitingForAnimation && !isMoving &&
+                                  currentActiveUnit != null && currentActiveUnit.CanUseItem();
         public bool IsTargetingAbility => targetingController != null && targetingController.IsTargetingAbility;
         public bool IsExecutingAbility => isWaitingForAnimation;
         public bool IsMoving => isMoving;
@@ -35,6 +38,7 @@ namespace DDD.TNFY.BRAWL
         public bool IsBlockingAllInput => isBlockingAllInput;
         public bool HasMovedThisTurn => _hasMovedThisTurn;
         public bool HasUsedAbilityThisTurn => hasUsedAbilityThisTurn;
+        public bool HasUsedItemThisTurn => hasUsedItemThisTurn;
         public bool IsMovementLocked => _movementLockedByAbility;
         public Unit CurrentActiveUnit => currentActiveUnit;
 
@@ -97,6 +101,7 @@ namespace DDD.TNFY.BRAWL
 
         private Unit currentActiveUnit;
         private bool hasUsedAbilityThisTurn;
+        private bool hasUsedItemThisTurn;
 
         private int movementPointsUsed;
         private int totalMovementPoints;
@@ -223,22 +228,29 @@ namespace DDD.TNFY.BRAWL
         private void NotifyAllTargetingTurnStarted()
         {
             foreach (var unit in UnitManager.AllUnits)
-            {
-                foreach (var ability in UnitLoadoutManager.GetAbilities(unit))
-                    ability?.targeting?.ResetForNewTurn();
-            }
+                ResetTargetingForNewTurn(unit);
         }
-        
+
         private void NotifyCurrentUnitTargetingTurnStarted()
         {
             if (currentActiveUnit == null) return;
-            foreach (var ability in UnitLoadoutManager.GetAbilities(currentActiveUnit))
-                ability?.targeting?.ResetForNewTurn();
+            ResetTargetingForNewTurn(currentActiveUnit);
+        }
+
+        private static void ResetTargetingForNewTurn(Unit unit)
+        {
+            for (int slot = 0; slot <= Unit.ItemSlot; slot++)
+            {
+                var ability = unit.GetAbilityInSlot(slot);
+                if (ability != null && ability.targeting != null)
+                    ability.targeting.ResetForNewTurn();
+            }
         }
 
         private void ResetTurnState()
         {
             hasUsedAbilityThisTurn = false;
+            hasUsedItemThisTurn = false;
             _hasMovedThisTurn = false;
             _movementLockedByAbility = false;
             isWaitingForAnimation = false;
@@ -482,17 +494,24 @@ namespace DDD.TNFY.BRAWL
         public void EnterAbilityTargeting(int slot)
         {
             if (ShouldBlockInput()) return;
-            if (!InfiniteAttacksEnabled && hasUsedAbilityThisTurn) return;
-            
-            var abilities = UnitLoadoutManager.GetAbilities(currentActiveUnit);
-            if (slot >= 0 && slot < abilities.Length && currentActiveUnit != null &&
-                currentActiveUnit.IsAbilityOnCooldown(slot)) return;
+
+            if (slot == Unit.ItemSlot)
+            {
+                if (!CanUseItem) return;
+            }
+            else
+            {
+                if (!InfiniteAttacksEnabled && hasUsedAbilityThisTurn) return;
+                if (currentActiveUnit.IsAbilityOnCooldown(slot)) return;
+            }
 
             if (jumpSystem != null && jumpSystem.IsTargetingJump)
                 jumpSystem.CancelJumpTargeting();
 
             targetingController?.EnterAbilityTargeting(slot, currentActiveUnit);
         }
+
+        public void EnterItemTargeting() => EnterAbilityTargeting(Unit.ItemSlot);
 
         public void CancelAbilityTargeting()
         {
@@ -505,16 +524,18 @@ namespace DDD.TNFY.BRAWL
             targetingController?.RestoreDefaultHighlights(currentActiveUnit);
         }
         
-        public void StartAbilityExecution(Ability ability, AbilityContext ctx, bool isDirectional, Vector2Int aimDir)
+        public void StartAbilityExecution(Ability ability, AbilityContext ctx, bool isDirectional, Vector2Int aimDir,
+            ItemInstance sourceItem = null)
         {
-            StartCoroutine(ExecuteAbilityWithAnimation(ability, ctx, isDirectional, aimDir));
+            StartCoroutine(ExecuteAbilityWithAnimation(ability, ctx, isDirectional, aimDir, sourceItem));
         }
 
         #endregion
 
         #region Ability Execution
 
-        private IEnumerator ExecuteAbilityWithAnimation(Ability ability, AbilityContext ctx, bool isDirectional, Vector2Int aimDir)
+        private IEnumerator ExecuteAbilityWithAnimation(Ability ability, AbilityContext ctx, bool isDirectional, Vector2Int aimDir,
+            ItemInstance sourceItem = null)
         {
             currentState = CombatState.ExecutingAction;
             isWaitingForAnimation = true;
@@ -524,20 +545,37 @@ namespace DDD.TNFY.BRAWL
             bool isRandomAOE = (ability != null && ability.cameraMode == CameraMode.PostExecutionZoom)
                                && cameraController != null;
 
+            bool isItemUse = sourceItem != null;
+            bool endsTurn = ability.endTurnOnCast && !isExecutingPendingAction && !isItemUse;
+
+            if (ctx != null)
+                ctx.sourceItem = sourceItem;
+
             bool executionSuccessful;
             if (isDirectional)
-                executionSuccessful = ability.Execute(currentActiveUnit, aimDir);
+                executionSuccessful = ability.Execute(currentActiveUnit, aimDir, sourceItem);
             else if (ctx != null)
                 executionSuccessful = ability.ExecuteWithContext(ctx);
             else
-                executionSuccessful = ability.Execute(currentActiveUnit, Vector2Int.up);
+                executionSuccessful = ability.Execute(currentActiveUnit, Vector2Int.up, sourceItem);
 
             if (executionSuccessful)
             {
-                hasUsedAbilityThisTurn = true;
-                if (_hasMovedThisTurn)
-                    _movementLockedByAbility = true;
-                
+                if (isItemUse)
+                {
+                    hasUsedItemThisTurn = true;
+                    if (UnitLoadoutManager.Instance != null)
+                        UnitLoadoutManager.Instance.ConsumeItemUse(sourceItem);
+                    else
+                        sourceItem.ConsumeUse();
+                }
+                else
+                {
+                    hasUsedAbilityThisTurn = true;
+                    if (_hasMovedThisTurn)
+                        _movementLockedByAbility = true;
+                }
+
                 yield return StartCoroutine(WaitForCompleteAbilitySequence(ability));
 
                 if (isRandomAOE)
@@ -562,7 +600,7 @@ namespace DDD.TNFY.BRAWL
 
                 targetingController?.RestoreDefaultHighlights(
                     currentActiveUnit,
-                    suppressMovement: ability.endTurnOnCast || isExecutingPendingAction);
+                    suppressMovement: endsTurn || isExecutingPendingAction);
                 targetingController?.ClearAbilityTargeting();
                 UIEvents.OnAbilityUsed();
             }
@@ -575,7 +613,7 @@ namespace DDD.TNFY.BRAWL
             isWaitingForAnimation = false;
             currentState = CombatState.WaitingForInput;
 
-            if (ability.endTurnOnCast && !isExecutingPendingAction)
+            if (endsTurn)
             {
                 _turnTransitionPending = true;
                 currentState = CombatState.TurnEnding;
@@ -584,7 +622,7 @@ namespace DDD.TNFY.BRAWL
             UIEvents.OnAbilityAnimationComplete();
             UIEvents.OnTargetingStateChanged();
 
-            if (ability.endTurnOnCast && !isExecutingPendingAction)
+            if (endsTurn)
             {
                 GridManager.Instance.SetHighlightMode(GridManager.HighlightMode.None);
                 turnManager.EndTurn();

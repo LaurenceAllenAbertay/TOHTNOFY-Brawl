@@ -110,7 +110,7 @@ namespace DDD.TNFY.BRAWL
             return target.IsAllyOf(caster) ? canHitAllies : canHitEnemies;
         }
 
-        public bool Execute(Unit caster, Vector2Int aimDirection)
+        public bool Execute(Unit caster, Vector2Int aimDirection, ItemInstance sourceItem = null)
         {
             if (caster == null || targeting == null || effects == null || effects.Count == 0)
                 return false;
@@ -119,7 +119,8 @@ namespace DDD.TNFY.BRAWL
             {
                 caster = caster,
                 ability = this,
-                aimDir = aimDirection
+                aimDir = aimDirection,
+                sourceItem = sourceItem
             };
 
             var targets = targeting.SelectTargets(ctx);
@@ -127,7 +128,7 @@ namespace DDD.TNFY.BRAWL
             if (targets.Count == 0 && !canExecuteWithoutTargets)
                 return false;
 
-            caster.TriggerAbilityCooldown(this);
+            caster.TriggerAbilityCooldown(ctx);
             caster.StartCoroutine(ExecuteAbilitySequence(ctx, targets));
             return true;
         }
@@ -142,7 +143,7 @@ namespace DDD.TNFY.BRAWL
             if (targets.Count == 0 && !canExecuteWithoutTargets)
                 return false;
 
-            ctx.caster.TriggerAbilityCooldown(this);
+            ctx.caster.TriggerAbilityCooldown(ctx);
             ctx.caster.StartCoroutine(ExecuteAbilitySequence(ctx, targets));
             return true;
         }
@@ -264,5 +265,7 @@ namespace DDD.TNFY.BRAWL
         public int LastResolvedDamage;
         
         public Unit HookedUnit;
+
+        public ItemInstance sourceItem;
     }
 }

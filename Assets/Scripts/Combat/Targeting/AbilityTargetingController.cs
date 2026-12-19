@@ -7,10 +7,11 @@ namespace DDD.TNFY.BRAWL
     {
         public bool IsTargetingAbility => currentAbility != null;
         public Ability CurrentAbility => currentAbility;
-        
+
         private CombatManager combatManager;
         private Ability currentAbility;
-        private int currentAbilitySlot;
+        private int currentAbilitySlot = -1;
+        private ItemInstance currentItem;
         private Tile hoveredTile;
         
 
@@ -29,8 +30,7 @@ namespace DDD.TNFY.BRAWL
         {
             if (activeUnit == null) return;
 
-            var abilities = UnitLoadoutManager.GetAbilities(activeUnit);
-            currentAbility = (slot >= 0 && slot < abilities.Length) ? abilities[slot] : null;
+            currentAbility = activeUnit.GetAbilityInSlot(slot);
             if (currentAbility == null || currentAbility.targeting == null)
             {
                 currentAbility = null;
@@ -38,6 +38,7 @@ namespace DDD.TNFY.BRAWL
             }
 
             currentAbilitySlot = slot;
+            currentItem = slot == Unit.ItemSlot ? activeUnit.EquippedItem : null;
             hoveredTile = null;
             GridManager.Instance.SetHighlightMode(GridManager.HighlightMode.None);
 
@@ -65,6 +66,8 @@ namespace DDD.TNFY.BRAWL
         public void ClearAbilityTargeting()
         {
             currentAbility = null;
+            currentAbilitySlot = -1;
+            currentItem = null;
             hoveredTile = null;
         }
 
@@ -143,7 +146,7 @@ namespace DDD.TNFY.BRAWL
                 GridManager.Instance.SetHighlightMode(GridManager.HighlightMode.None);
                 bool isDirectional = false;
                 combatManager.StartAbilityExecution(
-                    currentAbility, outCtx, isDirectional, Vector2Int.zero);
+                    currentAbility, outCtx, isDirectional, Vector2Int.zero, currentItem);
             }
         }
 
@@ -197,7 +200,7 @@ namespace DDD.TNFY.BRAWL
             if (!ValidateAbilityExecution(currentAbility, activeUnit, ctx)) return;
 
             GridManager.Instance.SetHighlightMode(GridManager.HighlightMode.None);
-            combatManager.StartAbilityExecution(currentAbility, null, isDirectional: true, aimDir);
+            combatManager.StartAbilityExecution(currentAbility, null, isDirectional: true, aimDir, currentItem);
         }
 
         #endregion
@@ -252,7 +255,8 @@ namespace DDD.TNFY.BRAWL
                 caster = activeUnit,
                 ability = currentAbility,
                 targetTile = targetTile,
-                aimDir = aimDir
+                aimDir = aimDir,
+                sourceItem = currentItem
             };
         }
 
